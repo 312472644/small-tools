@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="zh">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>智能装箱系统 - V1</title>
+  <script src="./xlsx.full.min.js"></script>
+  <style>
+    body {
+      font-family: 'Segoe UI', Arial, sans-serif;
+      margin: 0;
+      padding: 0;
+      background: #f4f6f9;
+      color: #333;
+    }
+
+    .container {
+      max-width: 1200px;
+      margin: 30px auto;
+      background: white;
+      padding: 25px;
+      border-radius: 12px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+    }
+
+    h1 {
+      text-align: center;
+      color: #1565c0;
+      margin-bottom: 6px;
+      font-size: 28px;
+    }
+
+    .subtitle {
+      text-align: center;
+      color: #666;
+      font-size: 14px;
+      margin-bottom: 20px;
+    }
+
+    .config {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 20px;
+      padding: 18px;
+      background: #e3f2fd;
+      border: 1px solid #bbdefb;
+      border-radius: 10px;
+      margin-bottom: 20px;
+    }
+
+    .config label {
+      font-weight: 600;
+      color: #0d47a1;
+      display: block;
+      margin-bottom: 4px;
+    }
+
+    .config input {
+      padding: 8px;
+      width: 150px;
+      border: 1px solid #90caf9;
+      border-radius: 6px;
+      font-size: 14px;
+    }
+
+    .btn {
+      padding: 10px 16px;
+      background: #1976d2;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 14px;
+      transition: 0.2s;
+    }
+
+    .btn:hover {
+      background: #0d47a1;
+    }
+
+    .btn.secondary {
+      background: #43a047;
+    }
+
+    .btn.secondary:hover {
+      background: #2e7d32;
+    }
+
+    #summary {
+      margin: 20px 0;
+      padding: 15px;
+      background: #f8f9fa;
+      border-radius: 8px;
+      border: 1px solid #dee2e6;
+      font-size: 15px;
+    }
+
+    .summary-item {
+      display: flex;
+      margin: 6px 0;
+    }
+
+    .summary-label {
+      font-weight: 600;
+      width: 160px;
+      color: #444;
+    }
+
+    .summary-value {
+      flex: 1;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 20px;
+      font-size: 14px;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    th,
+    td {
+      border: 1px solid #ebeef5;
+      padding: 10px;
+      text-align: center;
+    }
+
+    th {
+      background: #1976d2;
+      color: white;
+      border: none;
+    }
+
+    tr:nth-child(even) {
+      background: #f9fbfc;
+    }
+
+    .container-header {
+      background: #e3f2fd;
+      color: #1565c0;
+      font-weight: bold;
+    }
+
+    .overweight {
+      background: #ffcdd2 !important;
+      color: #c62828;
+    }
+
+    .underweight {
+      background: #fff3e0 !important;
+      color: #ef6c00;
+    }
+
+    .well-packed {
+      background: #e8f5e9 !important;
+      color: #2e7d32;
+      border-bottom: 1px solid;
+      border-right: 1px solid;
+    }
+
+    #boxCountDetail {
+      margin: 12px 0;
+      padding: 12px;
+      background: #f1f8e9;
+      border-radius: 6px;
+      font-size: 14px;
+      border: 1px solid #c5e1a5;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <h1>📦 智能装箱系统 (V2)</h1>
+    <p class="subtitle">上传符合模板的 Excel 文件：NO. | (COILS) NO. | NW(KGS) | GW(KGS)</p>
+
+    <div class="config">
+      <div>
+        <label>🎯 目标重量 (KGS):</label>
+        <input type="number" id="targetWeight" value="22000" min="10000" step="100">
+      </div>
+      <div>
+        <label>⛔ 最大重量 (KGS):</label>
+        <input type="number" id="maxWeight" value="23000" min="10000" step="100">
+      </div>
+      <div>
+        <label>💡 最小建议 (KGS):</label>
+        <input type="number" id="minWeight" value="21000" min="10000" step="100">
+      </div>
+      <div>
+        <label>📦 箱子总数 :</label>
+        <input type="number" id="boxCount" value="23" min="1" step="1" placeholder="可选">
+      </div>
+      <div style="align-self: flex-end; display:flex; gap:10px;">
+        <button class="btn" onclick="document.getElementById('upload').click()">📁 上传 Excel</button>
+        <button class="btn" onclick="downloadTemplate()">📥 下载模板</button>
+        <button class="btn secondary" onclick="exportResult()">📤 导出结果</button>
+      </div>
+    </div>
+
+    <input type="file" id="upload" accept=".xlsx" style="display:none" />
+
+    <div id="summary">请上传符合模板的 Excel 文件</div>
+    <div id="boxCountDetail" style="display: none;"></div>
+    <div id="tableContainer"></div>
+  </div>
+
+  <script>
+    let cargoData = [];
+    let lastBoxes = [];
+
+    document.getElementById('upload').addEventListener('change', function (e) {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function (event) {
+        try {
+          const data = new Uint8Array(event.target.result);
+          const workbook = XLSX.read(data, { type: 'array' });
+          const sheet = workbook.Sheets[workbook.SheetNames[0]];
+          let json = XLSX.utils.sheet_to_json(sheet, { header: 1 });
+
+          if (json.length < 2) { alert("❌ 数据为空！"); return; }
+
+          const header = json[0].map(item => String(item).replace(/["'\n]/g, '').trim());
+          const expected = ['NO.', '(COILS) NO.', 'NW(KGS)', 'GW(KGS)'];
+
+          json = json.filter(item => item.length > 0 && item[0]); // 过滤空行
+
+          if (!expected.every((h, i) => header[i] === h)) {
+            alert("❌ 表头不匹配！请使用标准模板：\n" + expected.join(' | '));
+            return;
+          }
+
+          cargoData = [];
+          for (let i = 1; i < json.length; i++) {
+            const row = json[i];
+            if (!row || row.length < 4) continue;
+
+            const gw = parseFloat(row[3]);
+            if (isNaN(gw) || gw <= 0) { alert(`❌ 第 ${i + 1} 行毛重无效`); return; }
+
+            cargoData.push({
+              NO: String(row[0] || `编号_${i}`),
+              COILS_NO: String(row[1] || `卷号_${i}`),
+              NW: parseFloat(row[2]) || 0,
+              GW: gw
+            });
+          }
+
+          alert(`✅ 成功导入 ${cargoData.length} 条数据`);
+          generateResult();
+
+        } catch (err) {
+          alert("❌ 文件解析失败：" + err.message);
+        } finally {
+          e.target.value = ''; // 清空文件选择
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    });
+
+    // 贪心分配 + 局部优化
+    function packCargo(data, target, max, min, userBoxCount) {
+      if (!data.length) return [];
+      // 1. 箱数：优先用用户输入，否则按目标重量计算
+      const totalWeight = data.reduce((a, b) => a + b.GW, 0);
+      let boxCount = userBoxCount && userBoxCount > 0 ? userBoxCount : Math.ceil(totalWeight / target);
+
+      // 2. 按毛重从大到小排序
+      const items = [...data].sort((a, b) => b.GW - a.GW);
+
+      // 3. 初始化空箱
+      let boxes = Array.from({ length: boxCount }, () => ({ items: [], total: 0 }));
+
+      // 4. 贪心分配：每次放到最轻的箱子
+      for (let item of items) {
+        boxes.sort((a, b) => a.total - b.total); // 按总重从轻到重
+        boxes[0].items.push(item);
+        boxes[0].total += item.GW;
+      }
+
+      // 5. 局部平衡优化
+      let improved = true;
+      let tryCount = 0;
+      while (improved && tryCount < 500) { // 限制迭代次数
+        improved = false;
+        tryCount++;
+
+        // 找最重和最轻箱
+        boxes.sort((a, b) => b.total - a.total);
+        const heavy = boxes[0], light = boxes[boxes.length - 1];
+
+        // 5.1 尝试移动 heavy 中最小的货物到 light
+        let minItemIdx = -1, minItemGW = Infinity;
+        for (let i = 0; i < heavy.items.length; i++) {
+          if (heavy.items[i].GW < minItemGW) {
+            minItemGW = heavy.items[i].GW;
+            minItemIdx = i;
+          }
+        }
+        if (minItemIdx >= 0) {
+          const item = heavy.items[minItemIdx];
+          if (light.total + item.GW <= max && heavy.total - item.GW >= min) {
+            const before = Math.pow(heavy.total - target, 2) + Math.pow(light.total - target, 2);
+            const after = Math.pow(heavy.total - item.GW - target, 2) + Math.pow(light.total + item.GW - target, 2);
+            if (after < before) {
+              heavy.items.splice(minItemIdx, 1);
+              heavy.total -= item.GW;
+              light.items.push(item);
+              light.total += item.GW;
+              improved = true;
+              continue;
+            }
+          }
+        }
+
+        // 5.2 尝试交换 heavy 和 light 的货物
+        for (let i = 0; i < heavy.items.length; i++) {
+          for (let j = 0; j < light.items.length; j++) {
+            const a = heavy.items[i], b = light.items[j];
+            const newHeavy = heavy.total - a.GW + b.GW;
+            const newLight = light.total - b.GW + a.GW;
+            if (newHeavy <= max && newLight <= max && newHeavy >= min && newLight >= min) {
+              const before = Math.pow(heavy.total - target, 2) + Math.pow(light.total - target, 2);
+              const after = Math.pow(newHeavy - target, 2) + Math.pow(newLight - target, 2);
+              if (after < before) {
+                heavy.items[i] = b;
+                light.items[j] = a;
+                heavy.total = newHeavy;
+                light.total = newLight;
+                improved = true;
+                break;
+              }
+            }
+          }
+          if (improved) break;
+        }
+      }
+
+      // 6. 移除空箱
+      boxes = boxes.filter(b => b.items.length > 0);
+
+      // 7. 返回结果并编号
+      return boxes.map((box, idx) => ({
+        id: idx + 1,
+        items: box.items,
+        total: box.total
+      }));
+    }
+
+    function generateResult() {
+      const target = +document.getElementById('targetWeight').value;
+      const max = +document.getElementById('maxWeight').value;
+      const min = +document.getElementById('minWeight').value;
+      const userBoxCount = +document.getElementById('boxCount').value;
+
+      const boxes = packCargo(cargoData, target, max, min, userBoxCount);
+      lastBoxes = boxes; // 保存最新结果用于导出
+
+      const total111 = boxes.reduce((a, b) => a + b.total, 0);
+
+      const totalWeight = cargoData.reduce((a, b) => a + b.GW, 0);
+      const totalNetWeight = cargoData.reduce((a, b) => a + b.NW, 0);
+
+      const weights = boxes.map(b => b.total);
+      const minW = Math.min(...weights);
+      const maxW = Math.max(...weights);
+      const avg = (totalWeight / boxes.length).toFixed(0);
+
+      const overweight = boxes.filter(b => b.total > max);
+      const underweight = boxes.filter(b => b.total < min);
+      const well = boxes.filter(b => b.total >= min && b.total <= max);
+
+      document.getElementById('summary').innerHTML = `
+        <div class="summary-item"><span class="summary-label">📊 总数量：</span><span class="summary-value">${cargoData.length}</span></div>
+        <div class="summary-item"><span class="summary-label">⚖️ 总毛重：</span><span class="summary-value">${totalWeight} KGS</span></div>
+        <div class="summary-item"><span class="summary-label">⚖️ 总净重：</span><span class="summary-value">${totalNetWeight} KGS</span></div>
+        <div class="summary-item"><span class="summary-label">📦 总箱数：</span><span class="summary-value">${boxes.length}</span></div>
+        <div class="summary-item"><span class="summary-label">🎯 目标：</span><span class="summary-value">${target} KGS</span></div>
+        <div class="summary-item"><span class="summary-label">⛔ 最大：</span><span class="summary-value">${max} KGS</span></div>
+        <div class="summary-item"><span class="summary-label">💡 最小：</span><span class="summary-value">${min} KGS</span></div>
+        <div class="summary-item"><span class="summary-label">⚖️ 范围：</span><span class="summary-value">${minW} ~ ${maxW} KGS</span></div>
+        <div class="summary-item"><span class="summary-label">📊 平均：</span><span class="summary-value">${avg} KGS</span></div>
+        <div class="summary-item"><span class="summary-label">🚨 超重箱：</span><span class="summary-value">${overweight.length}</span></div>
+        <div class="summary-item"><span class="summary-label">💡 偏轻箱：</span><span class="summary-value">${underweight.length}</span></div>
+      `;
+
+      let boxDetailHtml = '<strong>每箱件数统计：</strong><br>';
+      boxes.forEach(box => {
+        boxDetailHtml += `📦 箱${box.id}：${box.items.length}件，总重 <b>${box.total}</b> KGS<br>`;
+      });
+      document.getElementById('boxCountDetail').innerHTML = boxDetailHtml;
+      document.getElementById('boxCountDetail').style.display = '';
+
+      let html = '<table>';
+      html += '<tr><th>箱号</th><th>NO.</th><th>(COILS) NO.</th><th>NW (KGS)</th><th>GW (KGS)</th></tr>';
+      boxes.forEach(box => {
+        const cls = box.total > max ? 'overweight' : (box.total < min ? 'underweight' : 'well-packed');
+        const totalWeightText = `总重：${box.total} KGS`;
+
+        box.items.forEach((item, idx) => {
+          html += '<tr>';
+          if (idx === 0) {
+            html += `<td rowspan="${box.items.length}" class="container-header ${cls}">箱 ${box.id}<br><small>${totalWeightText}</small></td>`;
+          }
+          html += `<td>${item.NO}</td><td>${item.COILS_NO}</td><td>${item.NW}</td><td>${item.GW}</td>`;
+          html += '</tr>';
+        });
+      });
+      html += '</table>';
+      document.getElementById('tableContainer').innerHTML = html;
+    }
+
+    function getDateTime() {
+      const date = new Date();
+      const Y = date.getFullYear();
+      const M = String(date.getMonth() + 1).padStart(2, '0');
+      const D = String(date.getDate()).padStart(2, '0');
+      const h = String(date.getHours()).padStart(2, '0');
+      const m = String(date.getMinutes()).padStart(2, '0');
+      const s = String(date.getSeconds()).padStart(2, '0');
+      return `${Y}${M}${D}_${h}${m}${s}`;
+    }
+
+    // 下载模板
+    function downloadTemplate() {
+      const wb = XLSX.utils.book_new();
+      const data = [['NO.', '(COILS) NO.', 'NW(KGS)', 'GW(KGS)'], ['1', 'C001', 2500, 2550], ['2', 'C002', 2400, 2450]];
+      const ws = XLSX.utils.aoa_to_sheet(data);
+      XLSX.utils.book_append_sheet(wb, ws, '模板');
+      XLSX.writeFile(wb, '装箱系统-标准模板.xlsx');
+    }
+
+    // 导出结果
+    function exportResult() {
+      if (!lastBoxes.length) { alert('⚠️ 请先生成结果'); return; }
+      const wb = XLSX.utils.book_new();
+      const data = [['箱号', 'NO.', '(COILS) NO.', 'NW(KGS)', 'GW(KGS)', '箱总重(KGS)']];
+
+      lastBoxes.forEach(box => {
+        box.items.forEach((item, idx) => {
+          data.push([
+            box.id,
+            item.NO,
+            item.COILS_NO,
+            item.NW,
+            item.GW,
+            idx === 0 ? box.total : ''
+          ]);
+        });
+      });
+
+      const ws = XLSX.utils.aoa_to_sheet(data);
+      XLSX.utils.book_append_sheet(wb, ws, '装箱结果');
+      XLSX.writeFile(wb, `装箱结果_${getDateTime()}.xlsx`);
+    }
+  </script>
+</body>
+
+</html>
